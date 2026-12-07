@@ -1,0 +1,70 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.isa }})
+    strategy:
+      fail-fast: false
+      matrix:
+        isa: [AVX2, AVX512]
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: cmd
+    env:
+      _CL_: /arch:${{ matrix.isa }}
+
+    steps:
+      - name: Check out CrystalDiskMark 9.0.3
+        uses: actions/checkout@v6
+        with:
+          repository: hiyohiyo/CrystalDiskMark
+          ref: 0ceaa7aee343d039438104fc18b7a7304531cd3d
+          path: source
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
+
+      - name: Set up Windows SDK
+        uses: emmettlu/setup-winsdk@v2
+        with:
+          version: 10.0.19041.0
+
+      - name: Set up MSVC
+        uses: emmettlu/setup-msvc@v2
+        with:
+          version: 143
+          atlmfc: true
+
+      - name: Build
+        working-directory: source
+        run: |
+          msbuild DiskMark.sln /m ^
+            /p:Configuration=Release ^
+            /p:Platform=x64 ^
+            /p:PlatformToolset=%PlatformToolset% ^
+            /p:VCToolsVersion=%VCToolsVersion% ^
+            /p:VCToolsInstallDir=%VCToolsInstallDir% ^
+            /p:WindowsTargetPlatformVersion=%UCRTVersion%
+
+      - name: Verify x64 binary
+        run: dumpbin /headers "Hotori/DiskMark64.exe" | findstr /c:"8664 machine (x64)"
+
+      - name: Stage executable
+        run: copy /y "Hotori\DiskMark64.exe" "DiskMark64-${{ matrix.isa }}.exe"
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v7
+        with:
+          path: DiskMark64-${{ matrix.isa }}.exe
+          archive: false
+          if-no-files-found: error
